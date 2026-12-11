@@ -9,6 +9,10 @@
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
     const chk = await OS.get(api + "/checks");
     document.getElementById("checks-box").textContent = "已跑 " + chk.checks + " 项核对\n" + (chk.sample || []).join("\n");
+    const lock = chk.partlock || null;
+    const hint = document.getElementById("partlock-hint");
+    if (hint) hint.textContent = (lock && lock.banner) || "分片落盘详情与合并卡片同口径";
+    await OS.loadPartLock(document.getElementById("partlock-box"), { allowForm: false });
   }
   function bind() {
     OS.wireChrome();

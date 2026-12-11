@@ -120,3 +120,14 @@ th, td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; f
   .os-top { justify-content: flex-start; }
   .os-top button { margin-left: 0; }
 }
+
+.partlock-box { margin-top: 10px; }
+.partlock-banner { display: inline-block; margin-bottom: 10px; }
+.partlock-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.partlock-table th, .partlock-table td {
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  text-align: left;
+  font-size: 14px;
+}
+.partlock-table th { background: #eef2ff; width: 38%; color: var(--indigo-d); font-weight: 600; }

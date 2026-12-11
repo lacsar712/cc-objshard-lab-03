@@ -98,6 +98,9 @@ def duty_checks() -> list[str]:
 
 def page_bundle() -> dict[str, Any]:
     rows = duty_checks()
+    from services import partlock
+
+    lock = partlock.view_payload(None, "")
     return {
         "service": "parts_svc",
         "title": "分片落盘",
@@ -107,6 +110,7 @@ def page_bundle() -> dict[str, Any]:
         "sample": rows[:3],
         "note": "分片落盘承接对象分片主链，下游联读走完整性门闩。",
         "key_field": "part_no",
+        "partlock": lock,
     }
 
 def part_check_01() -> str:

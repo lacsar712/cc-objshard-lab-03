@@ -78,8 +78,28 @@ def seed_data() -> None:
             ["ET-GAP", "SES-GAP", 2.0, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-9", "摘要不符", "种子：后缀片数对不上", "seeder", ts, ts],
         )
         conn.execute(
+            "INSERT INTO shard_session(session_no, bucket_code, object_key, part_size, declared_parts, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ["SES-RUN", "BKT-HOT", "reports/2026/live.bin", 8.0, 2.0, "进行中", "种子：合并运行中的八兆会话", "seeder", ts, ts],
+        )
+        conn.execute(
+            "INSERT INTO shard_part(part_no, session_no, byte_len, body_md5, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ["1", "SES-RUN", float(19), "d56b7aeafd0b3ea2509baf8de0718f99", "已核对", "种子：运行中第一片", "seeder", ts, ts],
+        )
+        conn.execute(
+            "INSERT INTO shard_part(part_no, session_no, byte_len, body_md5, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ["2", "SES-RUN", float(21), "42832c1a347dbf5731800352be6acb35", "已核对", "种子：运行中第二片", "seeder", ts, ts],
+        )
+        conn.execute(
+            "INSERT INTO etag_chain(chain_no, session_no, part_count, composite_etag, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ["ET-RUN", "SES-RUN", 2.0, "3140d96e4fb7e14a804bf633b6dac118-2", "已核对", "种子：运行中组合摘要", "seeder", ts, ts],
+        )
+        conn.execute(
             "INSERT INTO merge_complete(merge_no, chain_no, object_etag, merged_bytes, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
             ["MRG-OK", "ET-OK", "3140d96e4fb7e14a804bf633b6dac118-2", float(40), "待出站", "种子：已合并待出站", "seeder", ts, ts],
+        )
+        conn.execute(
+            "INSERT INTO merge_complete(merge_no, chain_no, object_etag, merged_bytes, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ["MRG-RUN", "ET-RUN", "3140d96e4fb7e14a804bf633b6dac118-2", float(40), "进行中", "种子：多片字节流拼接合并中", "seeder", ts, ts],
         )
         conn.execute(
             "INSERT INTO lifecycle_policy(policy_no, bucket_code, abort_days, expire_days, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -94,3 +114,10 @@ def seed_data() -> None:
             ["OUT-OK", "MRG-OK", "值班员", "OPEN-1", "草稿", "种子：待签发", "seeder", ts, ts],
         )
         conn.commit()
+    # 种子完成后为合并任务预置片长锁（不停服热修也不影响锁定）。
+    try:
+        from services.partlock import ensure_locks
+
+        ensure_locks()
+    except Exception:
+        pass

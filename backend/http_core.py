@@ -20,6 +20,13 @@ def boot() -> None:
     ensure_users()
     ensure_db()
     seed_data()
+    # 不停服升级：为既有合并补建片长锁，已收口的锁迁移到生效值。
+    try:
+        from services.partlock import ensure_locks
+
+        ensure_locks()
+    except Exception:
+        pass
 
 
 def json_bytes(data, status: int = 200):
@@ -129,6 +136,60 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
         except PermissionError:
             return _finish(json_bytes({"error": "未登录"}, 401))
         return _finish(json_bytes(gate.run_probe(body or {})))
+
+    # ---- 合并期标称片长锁（三页共用单一事实源）----
+    if method == "GET" and path == "/api/partlock/board":
+        try:
+            require_login(req)
+        except PermissionError:
+            return _finish(json_bytes({"error": "未登录"}, 401))
+        from services import partlock
+
+        return _finish(json_bytes(partlock.view_payload(
+            req.query.get("merge_no") or "",
+            req.query.get("session_no") or "",
+        )))
+    if method == "GET" and path == "/api/partlock/view":
+        try:
+            require_login(req)
+        except PermissionError:
+            return _finish(json_bytes({"error": "未登录"}, 401))
+        from services import partlock
+
+        one = partlock.view(req.query.get("merge_no") or "", req.query.get("session_no") or "")
+        return _finish(json_bytes({"view": one, "board": partlock.board()}))
+    if method == "POST" and path == "/api/partlock/change":
+        try:
+            user = require_write(req)
+        except PermissionError as exc:
+            return _finish(json_bytes({"error": str(exc)}, 403))
+        from services import partlock
+
+        payload = body or {}
+        result = partlock.request_change(
+            str(payload.get("merge_no") or ""),
+            payload.get("part_size"),
+            user["username"],
+            expected_size=payload.get("expected_size"),
+            expected_revision=payload.get("expected_revision"),
+            session_no=str(payload.get("session_no") or ""),
+        )
+        status = int(result.pop("code", 200) or 200)
+        return _finish(json_bytes(result, status))
+
+    if method == "POST" and path == "/api/shard/hotpatch":
+        try:
+            require_write(req)
+        except PermissionError as exc:
+            return _finish(json_bytes({"error": str(exc)}, 403))
+        from services import hotpatch
+
+        action = str((body or {}).get("action") or "install")
+        if action == "rollback":
+            return _finish(json_bytes(hotpatch.rollback()))
+        if action == "restore":
+            return _finish(json_bytes(hotpatch.restore()))
+        return _finish(json_bytes(hotpatch.install()))
 
     if path.startswith("/api/shard/") and method == "POST":
         try:

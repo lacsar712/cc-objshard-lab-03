@@ -93,6 +93,36 @@ CREATE TABLE IF NOT EXISTS outbound_sign(
   updated_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS shard_partsize_lock(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  merge_no TEXT NOT NULL UNIQUE,
+  session_no TEXT NOT NULL,
+  chain_no TEXT,
+  state TEXT NOT NULL,
+  locked_size REAL NOT NULL,
+  captured_size REAL NOT NULL,
+  applied_size REAL,
+  requested_size REAL,
+  merge_status TEXT,
+  revision INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  actor TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS shard_partsize_event(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  merge_no TEXT,
+  session_no TEXT,
+  action TEXT NOT NULL,
+  from_size REAL,
+  to_size REAL,
+  result TEXT NOT NULL,
+  detail TEXT,
+  actor TEXT,
+  created_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT UNIQUE NOT NULL,
@@ -125,15 +155,37 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
-def connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path())
+def connect(timeout: float = 5.0) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path(), timeout=timeout)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=5000")
+    # WAL + NORMAL：并发写不阻塞读，提交无逐次 fsync，账实一致仍受事务保护。
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    except sqlite3.Error:
+        pass
     return conn
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """补齐既有库里的片长版本列，保证升级不停服。"""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(shard_session)").fetchall()}
+    if "part_size_rev" not in columns:
+        conn.execute("ALTER TABLE shard_session ADD COLUMN part_size_rev INTEGER NOT NULL DEFAULT 0")
+    if "part_size_changed_at" not in columns:
+        conn.execute("ALTER TABLE shard_session ADD COLUMN part_size_changed_at TEXT")
 
 
 def ensure_db() -> None:
     with connect() as conn:
+        # 并发保护需要 WAL + IMMEDIATE 事务；WAL 同时把提交代价从 fsync 降到帧写。
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.Error:
+            pass
         conn.executescript(SCHEMA)
+        _ensure_columns(conn)
         conn.commit()
 
 

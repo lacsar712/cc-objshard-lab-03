@@ -40,6 +40,79 @@ window.OS = {
     }
     return '<span class="chip">' + s + "</span>";
   },
+  // 合并期标称片长锁：三页共用同一块渲染，口径唯一。
+  renderPartLock(el, payload, opts) {
+    if (!el) return;
+    const board = payload && payload.board ? payload.board : payload || {};
+    const one = payload && payload.view ? payload.view : null;
+    const views = (board && board.views) || [];
+    const focused = one || views.find((v) => v.merge_in_progress) || views[0] || null;
+    const parts = [];
+    if (board.banner) {
+      parts.push('<div class="partlock-banner chip warn">' + board.banner + "</div>");
+    }
+    if (focused) {
+      const stateChip = focused.merge_in_progress
+        ? '<span class="chip warn">合并进行中</span>'
+        : (focused.new_size_effective ? '<span class="chip ok">新片长已生效</span>' : '<span class="chip">片长已锁定</span>');
+      const rowsOut = [
+        "<tr><th>合并号</th><td>" + (focused.merge_no || "—") + "</td></tr>",
+        "<tr><th>会话号</th><td>" + (focused.session_no || "—") + "</td></tr>",
+        "<tr><th>合并状态</th><td>" + stateChip + "</td></tr>",
+        "<tr><th>现行标称片长</th><td><strong>" + (focused.display || "—") + "</strong></td></tr>",
+        "<tr><th>启动时锁定片长</th><td>" + (focused.locked_size != null ? focused.locked_size + "MB" : "—") + "</td></tr>",
+        "<tr><th>新片长生效</th><td>" + (focused.new_size_effective ? "是" : "否（合并未收口）") + "</td></tr>",
+        "<tr><th>拒改提示</th><td>" + (focused.banner || "—") + "</td></tr>"
+      ].join("");
+      parts.push('<table class="partlock-table">' + rowsOut + "</table>");
+      if (focused.note) parts.push('<p class="muted">' + focused.note + "</p>");
+    }
+    if (views.length > 1) {
+      const list = views.map((v) =>
+        '<div class="chip ' + (v.merge_in_progress ? "warn" : "ok") + '">' + (v.merge_no || "—") +
+        " · " + (v.display || "—") + (v.merge_in_progress ? " · 运行中拒改" : "") + "</div>"
+      ).join(" ");
+      parts.push('<p class="muted">全链合并任务：</p>' + list);
+    }
+    if (!views.length && !focused) parts.push('<p class="muted">暂无合并任务锁记录</p>');
+    if (opts && opts.allowForm && focused && focused.change_allowed) {
+      parts.push(
+        '<form id="partlock-form" class="grid-form">' +
+        '<label>合并号<input name="merge_no" value="' + (focused.merge_no || "") + '" readonly /></label>' +
+        '<label>新标称片长<input name="part_size" type="number" step="any" placeholder="MB" /></label>' +
+        '<button type="submit">提交改参</button></form>'
+      );
+    }
+    el.innerHTML = parts.join("");
+    const form = document.getElementById("partlock-form");
+    if (form) {
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        try {
+          const fd = new FormData(form);
+          const body = { merge_no: fd.get("merge_no"), part_size: fd.get("part_size") };
+          const base = (one || focused || {});
+          if (base.effective_size != null) body.expected_size = base.effective_size;
+          if (base.revision != null) body.expected_revision = base.revision;
+          const out = await this.post("/api/partlock/change", body);
+          this.flash("片长改参已生效：" + (out.display || ""), false);
+          if (opts && opts.onChanged) await opts.onChanged();
+        } catch (ex) { this.flash(ex.message || String(ex), true); }
+      };
+    }
+    return focused;
+  },
+  async loadPartLock(el, opts) {
+    if (!el) return null;
+    try {
+      const data = await this.get("/api/partlock/board");
+      this.renderPartLock(el, data, opts);
+      return data;
+    } catch (ex) {
+      el.innerHTML = '<p class="chip warn">片长锁加载失败：' + (ex.message || ex) + "</p>";
+      return null;
+    }
+  },
   async boot(title) {
     this.wireChrome();
     let me = null;

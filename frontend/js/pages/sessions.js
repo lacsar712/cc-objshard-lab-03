@@ -9,6 +9,13 @@
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
     const chk = await OS.get(api + "/checks");
     document.getElementById("checks-box").textContent = "已跑 " + chk.checks + " 项核对\n" + (chk.sample || []).join("\n");
+    const lock = chk.partlock || null;
+    const hint = document.getElementById("partlock-hint");
+    if (hint) hint.textContent = (lock && lock.banner) || "合并期标称片长已锁定";
+    await OS.loadPartLock(document.getElementById("partlock-box"), {
+      allowForm: true,
+      onChanged: () => refresh()
+    });
   }
   function bind() {
     OS.wireChrome();

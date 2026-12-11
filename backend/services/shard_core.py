@@ -210,8 +210,15 @@ def verify_etag(parts: list[dict[str, Any]], expect: str | None = None) -> dict[
     return chain
 
 
+def verify_etag_hotpatchable(parts: list[dict[str, Any]], expect: str | None = None) -> dict[str, Any]:
+    """合并校验的可热修缝：运行期经 services.hotpatch 原子替换，不重启进程。"""
+    from services import hotpatch
+
+    return hotpatch.current_verify(parts, expect)
+
+
 def complete_merge(parts: list[dict[str, Any]], expect: str | None = None) -> dict[str, Any]:
-    chain = verify_etag(parts, expect)
+    chain = verify_etag_hotpatchable(parts, expect)
     if chain.get("status") != "成功":
         return public_dict(chain)
     blob = chain.get("merged") or b""

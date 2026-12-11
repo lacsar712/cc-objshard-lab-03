@@ -55,6 +55,13 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     item = get_item(item_id)
     if not item:
         raise ValueError("写入后读取失败")
+    # 合并一登记即捕获标称片长；进行中则当场冻结。
+    from services.partlock import capture_on_merge
+
+    capture_on_merge(str(item.get("merge_no") or ""), actor)
+    item = get_item(item_id)
+    if not item:
+        raise ValueError("写入后读取失败")
     return item
 
 
@@ -72,6 +79,15 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
         )
         conn.commit()
     audit("merge_complete", item_id, "status", str(old.get("status")) + " -> " + status, actor)
+    item = get_item(item_id)
+    if not item:
+        raise ValueError("记录不存在")
+    # 合并收口是原子迁移：收口后锁解除，允许新片长生效。
+    from services.partlock import capture_on_merge, settle_merge
+
+    merge_no = str(item.get("merge_no") or "")
+    capture_on_merge(merge_no, actor)
+    settle_merge(merge_no, actor)
     item = get_item(item_id)
     if not item:
         raise ValueError("记录不存在")
@@ -98,6 +114,9 @@ def duty_checks() -> list[str]:
 
 def page_bundle() -> dict[str, Any]:
     rows = duty_checks()
+    from services import partlock
+
+    lock = partlock.view_payload(None, "")
     return {
         "service": "completes_svc",
         "title": "合并完成",
@@ -107,6 +126,7 @@ def page_bundle() -> dict[str, Any]:
         "sample": rows[:3],
         "note": "合并完成承接对象分片主链，下游联读走完整性门闩。",
         "key_field": "merge_no",
+        "partlock": lock,
     }
 
 def comp_check_01() -> str:

@@ -94,6 +94,43 @@ def _review_sessions() -> list[dict[str, Any]]:
     return found
 
 
+def _review_partsize() -> list[dict[str, Any]]:
+    """片长账实一致：合并期出现影子尺寸或三面口径不一致即报阻断。"""
+    from services import partlock
+
+    found: list[dict[str, Any]] = []
+    try:
+        views = partlock.board().get("views") or []
+    except Exception:
+        return found
+    for view in views:
+        sno = str(view.get("session_no") or "")
+        if view.get("merge_in_progress"):
+            if view.get("new_size_effective"):
+                found.append({"kind": "片长锁", "ref": sno, "text": "合并进行中却标记新片长已生效"})
+            if _num(view.get("pending_size")) is not None:
+                found.append({"kind": "片长锁", "ref": sno, "text": "合并进行中残留影子尺寸"})
+            if _num(view.get("effective_size")) is not None and not _same(view.get("effective_size"), view.get("locked_size")):
+                found.append({"kind": "片长锁", "ref": sno, "text": "合并进行中现行片长偏离启动值"})
+    return found
+
+
+def _num(value: Any) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _same(a: Any, b: Any) -> bool:
+    x, y = _num(a), _num(b)
+    if x is None or y is None:
+        return x is None and y is None
+    return abs(x - y) < 1e-9
+
+
 def triage() -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     snap = snapshot()
@@ -109,6 +146,7 @@ def triage() -> dict[str, Any]:
         if bad:
             items.append({"kind": "链上异常", "ref": title, "text": f"有{bad}条异常状态"})
     items.extend(_review_sessions())
+    items.extend(_review_partsize())
     from services.rules import all_rule_entries
 
     for entry in all_rule_entries():

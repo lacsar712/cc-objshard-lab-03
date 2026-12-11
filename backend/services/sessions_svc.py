@@ -32,6 +32,10 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     for key in ['session_no', 'bucket_code', 'object_key', 'part_size', 'declared_parts']:
         if data.get(key) in (None, ""):
             raise ValueError(f"{key}不能为空")
+    # 合并期片长锁：先于数值规整拦截策略附页的保存动作，影子尺寸不得落盘。
+    from services.partlock import guard_session_write
+
+    guard_session_write(str(data.get("session_no") or ""), data.get("part_size"), actor or "system")
     for key in _NUM:
         if data.get(key) not in (None, ""):
             try:
@@ -98,6 +102,9 @@ def duty_checks() -> list[str]:
 
 def page_bundle() -> dict[str, Any]:
     rows = duty_checks()
+    from services import partlock
+
+    lock = partlock.view_payload(None, "")
     return {
         "service": "sessions_svc",
         "title": "分片会话",
@@ -107,6 +114,7 @@ def page_bundle() -> dict[str, Any]:
         "sample": rows[:3],
         "note": "分片会话承接对象分片主链，下游联读走完整性门闩。",
         "key_field": "session_no",
+        "partlock": lock,
     }
 
 def sess_check_01() -> str:
